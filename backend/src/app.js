@@ -24,7 +24,7 @@ export function createApp() {
   // Allowed frontend origins
   const allowedOrigins = [
     'https://iplas.netlify.app',
-    env.clientOrigin
+    ...env.clientOrigin
   ].filter(Boolean);
 
   // Security headers
@@ -41,12 +41,13 @@ export function createApp() {
   app.use(
     cors({
       origin: (origin, callback) => {
-        // Allow requests without Origin (health checks, server-to-server)
         if (!origin || allowedOrigins.includes(origin)) {
           return callback(null, true);
         }
 
-        return callback(new Error('Not allowed by CORS: ' + origin));
+        return callback(
+          new Error(`CORS blocked origin: ${origin}`)
+        );
       },
       credentials: true,
       methods: [
@@ -104,7 +105,7 @@ export function createApp() {
     });
   }
 
-  // Error handler
+  // Global error handler
   app.use(errorHandler);
 
   return app;
