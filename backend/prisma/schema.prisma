@@ -1,0 +1,430 @@
+// IPL Auction Simulator – Prisma schema (SQLite)
+// All money values are stored as INTEGER LAKHS (1 crore = 100 lakhs) to avoid floating point errors.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id           Int       @id @default(autoincrement())
+  username     String    @unique
+  passwordHash String
+  role         String    @default("USER") // USER | ADMIN
+  createdAt    DateTime  @default(now())
+  auctions     Auction[]
+  admin        Admin?
+  auctionTeams AuctionTeam[]
+  career       ManagerCareer?
+}
+
+model Admin {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permissions String   @default("ALL")
+  createdAt   DateTime @default(now())
+}
+
+model Team {
+  id             Int           @id @default(autoincrement())
+  code           String        @unique
+  name           String
+  shortName      String
+  primaryColor   String
+  secondaryColor String
+  description    String
+  logoUrl        String?
+  homeGround     String?
+  personality    String // JSON: AI personality weights
+  auctionTeams   AuctionTeam[]
+}
+
+model Player {
+  id                  Int     @id @default(autoincrement())
+  fullName            String  @unique
+  country             String
+  nationality         String
+  dateOfBirth         String?
+  role                String // BATTER | BOWLER | ALL_ROUNDER | WICKETKEEPER
+  battingStyle        String?
+  bowlingStyle        String?
+  bowlingType         String  @default("NONE") // PACE | SPIN | NONE
+  battingPosition     String  @default("MIDDLE") // TOP | MIDDLE | FINISHER | LOWER
+  isOverseas          Boolean @default(false)
+  isUncapped          Boolean @default(false)
+  category            String // MARQUEE | BATTER | ALL_ROUNDER | WICKETKEEPER | FAST_BOWLER | SPIN_BOWLER | UNCAPPED
+  basePrice           Int // lakhs
+  imageUrl            String?
+  auctionOrder        Int     @default(0)
+
+  // ---- Verified statistics (nullable: NULL means "not verified / unavailable") ----
+  iplMatches          Int?
+  iplRuns             Int?
+  iplBattingAverage   Float?
+  iplStrikeRate       Float?
+  iplHighestScore     String?
+  iplHundreds         Int?
+  iplFifties          Int?
+  iplWickets          Int?
+  iplBowlingAverage   Float?
+  iplEconomy          Float?
+  iplBestBowling      String?
+  iplCatches          Int?
+  iplStumpings        Int?
+  recentForm          String?
+  statsSource         String?
+  statsReferenceSeason String?
+  statsLastUpdated    String?
+  statsVerified       Boolean @default(false)
+
+  // ---- Calculated / editorial GAME ratings (0-100). Not statistics. ----
+  battingRating       Int     @default(50)
+  bowlingRating       Int     @default(0)
+  keepingRating       Int     @default(0)
+  fieldingRating      Int     @default(60)
+  formRating          Int? // NULL = recent form not verified
+  overallRating       Int     @default(50)
+  ratingSource        String  @default("Editorial game rating (estimate, not a statistic)")
+
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  auctionPlayers      AuctionPlayer[]
+  squadEntries        SquadPlayer[]
+  bids                Bid[]
+
+  @@index([category])
+  @@index([role])
+}
+
+model GameConfig {
+  id                Int    @id @default(1)
+  startingPurse     Int    @default(7500) // lakhs
+  squadSize         Int    @default(20)
+  overseasLimit     Int    @default(8)
+  minIndian         Int    @default(12)
+  minBatters        Int    @default(5)
+  minBowlers        Int    @default(5)
+  minAllRounders    Int    @default(2)
+  minWicketkeepers  Int    @default(1)
+  countdownSeconds  Int    @default(8)
+  bidIncrements     String // JSON [{upTo: lakhs|null, step: lakhs}]
+  scoringWeights    String // JSON {batting,bowling,allRounder,wicketkeeping,form,balance,bench}
+  categoryOrder     String // JSON array of categories
+  defaultDifficulty String @default("MEDIUM")
+  updatedAt         DateTime @updatedAt
+}
+
+model Auction {
+  id                 Int       @id @default(autoincrement())
+  name               String
+  userId             Int
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  humanTeamCode      String // host's franchise
+  isMultiplayer      Boolean   @default(false)
+  roomCode           String?   @unique // 6-char join code for multiplayer rooms
+  status             String    @default("READY") // READY | RUNNING | PAUSED | COMPLETED
+  difficulty         String    @default("MEDIUM")
+  speed              String    @default("NORMAL") // NORMAL | FAST
+  startingPurse      Int
+  squadSize          Int
+  overseasLimit      Int
+  minIndian          Int
+  minBatters         Int
+  minBowlers         Int
+  minAllRounders     Int
+  minWicketkeepers   Int
+  countdownSeconds   Int
+  bidIncrements      String
+  scoringWeights     String
+  round              Int       @default(1)
+  currentLot         Int       @default(0) // lot number currently on the block (0 = none yet)
+  currentPlayerId    Int?
+  currentBid         Int? // lakhs, NULL = no bid yet on current lot
+  currentBidderId    Int? // AuctionTeam.id
+  lotStatus          String    @default("IDLE") // IDLE | BIDDING | SOLD | UNSOLD
+  completedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  teams              AuctionTeam[]
+  lots               AuctionPlayer[]
+  squad              SquadPlayer[]
+  bids               Bid[]
+  logs               AuctionLog[]
+  rankings           TeamRanking[]
+  seasons            Season[]
+
+  @@index([userId])
+}
+
+model AuctionTeam {
+  id            Int      @id @default(autoincrement())
+  auctionId     Int
+  auction       Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  teamId        Int
+  team          Team     @relation(fields: [teamId], references: [id])
+  isHuman       Boolean  @default(false)
+  userId        Int? // human owner of this franchise (host or a player who joined the room)
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  purse         Int // remaining, lakhs
+  spent         Int      @default(0)
+  playerCount   Int      @default(0)
+  overseasCount Int      @default(0)
+
+  squad         SquadPlayer[]
+  bids          Bid[]
+  ranking       TeamRanking?
+  analysis      TeamAnalysis?
+  playingXI     PlayingXI?
+
+  @@unique([auctionId, teamId])
+  @@index([userId])
+}
+
+model AuctionPlayer {
+  id            Int     @id @default(autoincrement())
+  auctionId     Int
+  auction       Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  playerId      Int
+  player        Player  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  lotNumber     Int
+  category      String
+  status        String  @default("PENDING") // PENDING | SOLD | UNSOLD
+  round         Int     @default(1)
+  soldPrice     Int?
+  soldToId      Int? // AuctionTeam.id
+  soldVia       String? // AUCTION | SUPPLEMENTARY
+
+  @@unique([auctionId, playerId])
+  @@unique([auctionId, lotNumber])
+  @@index([auctionId, status])
+}
+
+model SquadPlayer {
+  id            Int         @id @default(autoincrement())
+  auctionId     Int
+  auction       Auction     @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  auctionTeamId Int
+  auctionTeam   AuctionTeam @relation(fields: [auctionTeamId], references: [id], onDelete: Cascade)
+  playerId      Int
+  player        Player      @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  price         Int
+  acquiredVia   String      @default("AUCTION")
+  createdAt     DateTime    @default(now())
+
+  @@unique([auctionId, playerId]) // a player can never be sold twice in one auction
+  @@index([auctionTeamId])
+}
+
+model Bid {
+  id            Int         @id @default(autoincrement())
+  auctionId     Int
+  auction       Auction     @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  playerId      Int
+  player        Player      @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  auctionTeamId Int
+  auctionTeam   AuctionTeam @relation(fields: [auctionTeamId], references: [id], onDelete: Cascade)
+  amount        Int
+  isAi          Boolean     @default(false)
+  createdAt     DateTime    @default(now())
+
+  @@index([auctionId, playerId])
+}
+
+model AuctionLog {
+  id        Int      @id @default(autoincrement())
+  auctionId Int
+  auction   Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  type      String // INFO | BID | SOLD | UNSOLD | SYSTEM | COMMENTARY
+  message   String
+  createdAt DateTime @default(now())
+
+  @@index([auctionId])
+}
+
+model TeamRanking {
+  id            Int         @id @default(autoincrement())
+  auctionId     Int
+  auction       Auction     @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  auctionTeamId Int         @unique
+  auctionTeam   AuctionTeam @relation(fields: [auctionTeamId], references: [id], onDelete: Cascade)
+  rank          Int
+  overall       Float
+  batting       Float
+  bowling       Float
+  allRounder    Float
+  wicketkeeping Float
+  form          Float
+  balance       Float
+  bench         Float
+  createdAt     DateTime    @default(now())
+
+  @@index([auctionId])
+}
+
+model TeamAnalysis {
+  id                   Int         @id @default(autoincrement())
+  auctionTeamId        Int         @unique
+  auctionTeam          AuctionTeam @relation(fields: [auctionTeamId], references: [id], onDelete: Cascade)
+  strengths            String // JSON array
+  weaknesses           String // JSON array
+  explanation          String
+  details              String // JSON: sub-scores, data completeness
+  mostExpensiveId      Int?
+  mostExpensivePrice   Int?
+  bestValueId          Int?
+  bestValuePrice       Int?
+  createdAt            DateTime    @default(now())
+}
+
+model PlayingXI {
+  id             Int         @id @default(autoincrement())
+  auctionTeamId  Int         @unique
+  auctionTeam    AuctionTeam @relation(fields: [auctionTeamId], references: [id], onDelete: Cascade)
+  playerIds      String // JSON array in batting order
+  captainId      Int?
+  viceCaptainId  Int?
+  strength       Float
+  autoStrength   Float
+  isCustom       Boolean     @default(false)
+  updatedAt      DateTime    @updatedAt
+}
+
+// ======================= Season mode =======================
+model Season {
+  id             Int       @id @default(autoincrement())
+  auctionId      Int
+  auction        Auction   @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  status         String    @default("LEAGUE") // LEAGUE | PLAYOFFS | COMPLETED
+  seed           Int
+  nextMatchNo    Int       @default(1)
+  championTeamId Int? // AuctionTeam.id
+  runnerUpTeamId Int?
+  awards         String? // JSON, filled when the season completes
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  teams          SeasonTeam[]
+  fixtures       Fixture[]
+  stats          PlayerMatchStat[]
+  players        SeasonPlayer[]
+
+  @@index([auctionId])
+}
+
+model SeasonTeam {
+  id            Int     @id @default(autoincrement())
+  seasonId      Int
+  season        Season  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  auctionTeamId Int
+  group         String  @default("A")
+  played        Int     @default(0)
+  won           Int     @default(0)
+  lost          Int     @default(0)
+  noResult      Int     @default(0)
+  points        Int     @default(0)
+  runsFor       Int     @default(0)
+  ballsFor      Int     @default(0)
+  runsAgainst   Int     @default(0)
+  ballsAgainst  Int     @default(0)
+  form          String  @default("") // last results e.g. "WWLNW"
+  sponsor       String? // JSON: chosen sponsor deal
+  coinsEarned   Int     @default(0)
+  xiJson        String? // JSON { playerIds, captainId } chosen by the manager
+  finish        String? // CHAMPION | RUNNER_UP | Q2 | ELIMINATOR | LEAGUE
+
+  @@unique([seasonId, auctionTeamId])
+}
+
+model Fixture {
+  id           Int      @id @default(autoincrement())
+  seasonId     Int
+  season       Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  matchNo      Int
+  stage        String   @default("LEAGUE") // LEAGUE | QUALIFIER1 | ELIMINATOR | QUALIFIER2 | FINAL
+  homeTeamId   Int // AuctionTeam.id
+  awayTeamId   Int
+  venueCode    String
+  status       String   @default("SCHEDULED") // SCHEDULED | LIVE | DONE
+  state        String? // JSON engine state while LIVE
+  summary      String? // JSON scorecard + key moments when DONE
+  winnerTeamId Int?
+  resultText   String?
+  isNoResult   Boolean  @default(false)
+  potmId       Int?
+  homeRuns     Int?
+  homeWkts     Int?
+  homeBalls    Int?
+  awayRuns     Int?
+  awayWkts     Int?
+  awayBalls    Int?
+  playedAt     DateTime?
+  stats        PlayerMatchStat[]
+
+  @@unique([seasonId, matchNo])
+  @@index([seasonId, status])
+}
+
+model PlayerMatchStat {
+  id            Int     @id @default(autoincrement())
+  seasonId      Int
+  season        Season  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  fixtureId     Int
+  fixture       Fixture @relation(fields: [fixtureId], references: [id], onDelete: Cascade)
+  playerId      Int
+  auctionTeamId Int
+  batted        Boolean @default(false)
+  runs          Int     @default(0)
+  balls         Int     @default(0)
+  fours         Int     @default(0)
+  sixes         Int     @default(0)
+  out           Boolean @default(false)
+  bowlBalls     Int     @default(0)
+  runsConceded  Int     @default(0)
+  wickets       Int     @default(0)
+  dots          Int     @default(0)
+  maidens       Int     @default(0)
+  catches       Int     @default(0)
+  stumpings     Int     @default(0)
+  runOuts       Int     @default(0)
+  points        Float   @default(0)
+
+  @@index([seasonId, playerId])
+  @@index([fixtureId])
+}
+
+model SeasonPlayer {
+  id            Int     @id @default(autoincrement())
+  seasonId      Int
+  season        Season  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  playerId      Int
+  auctionTeamId Int
+  form          Float   @default(1)
+  injuredFor    Int     @default(0) // matches still to miss
+  injury        String?
+
+  @@unique([seasonId, playerId])
+}
+
+model ManagerCareer {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @unique
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  coins         Int      @default(1000)
+  xp            Int      @default(0)
+  reputation    Int      @default(0)
+  trainingLevel Int      @default(0)
+  stadiumLevel  Int      @default(0)
+  matches       Int      @default(0)
+  wins          Int      @default(0)
+  seasons       Int      @default(0)
+  titles        Int      @default(0)
+  playoffs      Int      @default(0)
+  history       String   @default("[]") // JSON list of finished seasons
+  updatedAt     DateTime @updatedAt
+}

@@ -1,0 +1,28 @@
+import { Router } from 'express';
+import { body, param } from 'express-validator';
+import { asyncHandler } from '../utils/errors.js';
+import { requireAuth } from '../middleware/auth.js';
+import { validate } from '../middleware/validate.js';
+import * as c from '../controllers/seasonController.js';
+
+const r = Router();
+r.use(requireAuth);
+const sid = param('id').isInt({ min: 1 });
+const fid = param('fid').isInt({ min: 1 });
+r.get('/career', asyncHandler(c.career));
+r.post('/career/upgrade', body('kind').isIn(['training', 'stadium']), validate, asyncHandler(c.upgrade));
+r.post('/', body('auctionId').isInt({ min: 1 }), validate, asyncHandler(c.create));
+r.get('/auction/:auctionId', param('auctionId').isInt({ min: 1 }), validate, asyncHandler(c.listForAuction));
+r.get('/:id', sid, validate, asyncHandler(c.view));
+r.delete('/:id', sid, validate, asyncHandler(c.remove));
+r.get('/:id/stats', sid, validate, asyncHandler(c.stats));
+r.get('/:id/squad', sid, validate, asyncHandler(c.squad));
+r.put('/:id/xi', sid, body('playerIds').isArray({ min: 11, max: 11 }), validate, asyncHandler(c.setXI));
+r.delete('/:id/xi', sid, validate, asyncHandler(c.resetXI));
+r.post('/:id/sponsor', sid, body('sponsorId').isIn(['SAFE', 'BALANCED', 'BOLD']), validate, asyncHandler(c.sponsor));
+r.post('/:id/advance', sid, body('mode').optional().isIn(['NEXT', 'TO_MY_MATCH', 'ALL']), validate, asyncHandler(c.advance));
+r.get('/:id/fixtures/:fid', sid, fid, validate, asyncHandler(c.match));
+r.post('/:id/fixtures/:fid/start', sid, fid, validate, asyncHandler(c.startMatch));
+r.post('/:id/fixtures/:fid/action', sid, fid, body('type').isIn(['TOSS', 'BAT_MODE', 'BOWL', 'BALL', 'OVER', 'INNINGS', 'MATCH']), validate, asyncHandler(c.action));
+r.post('/:id/fixtures/:fid/sim', sid, fid, validate, asyncHandler(c.quickSim));
+export default r;
